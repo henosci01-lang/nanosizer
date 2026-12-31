@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NanoSizer — validation run</title>
+<style>
+  body { background:#0b0d12; color:#d7dae0; font:13px/1.6 ui-monospace, Menlo, monospace; margin:0; padding:22px; }
+  h1 { font:600 15px/1.4 system-ui, sans-serif; letter-spacing:.02em; color:#7fe0c4; }
+  pre { white-space:pre-wrap; word-break:break-word; }
+  .ok { color:#7fe0c4; } .bad { color:#ff7a6b; }
+</style>
+</head>
+<body>
+<h1>NanoSizer — validation run (the shipped engine, in this browser)</h1>
+<pre id="out">running…</pre>
+<script src="engine.js"></script>
+<script src="autobar.js"></script>
+<script src="ocr.js"></script>
+<script src="calibrate.js"></script>
+<script src="compare.js"></script>
+<script>
+/* A reproducible test bench: synthetic micrographs with exactly known particle
+ * diameters, a scale bar drawn inside the image, and the real pipeline run on
+ * them. Results land in window.__RESULTS. Nothing here is shipped in the tool's
+ * own UI except the numbers it produces. */
+(function () {
+  'use strict';
+
+  // deterministic PRNG so a rerun gives the same numbers
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  function gaussNoise(rand) {
+    // Box-Muller, one value per call
+    const u = Math.max(1e-9, rand()), v = rand();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+
+  function blur(src, w, h, sigma) {
+    if (sigma <= 0) return src.slice();
+    const r = Math.max(1, Math.ceil(sigma * 3));
+    const k = [];
+    let sum = 0;
+    for (let i = -r; i <= r; i++) { const v = Math.exp(-(i * i) / (2 * sigma * sigma)); k.push(v); sum += v; }
+    for (let i = 0; i < k.length; i++) k[i] /= sum;
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let s = 0;
+        for (let i = -r; i <= r; i++) s += src[y * w + clamp(x + i, 0, w - 1)] * k[i + r];
+        tmp[y * w + x] = s;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let s = 0;
+        for (let i = -r; i <= r; i++) s += tmp[clamp(y + i, 0, h - 1) * w + x] * k[i + r];
+        out[y * w + x] = s;
+      }
+    }
+    return out;
+  }
+
+  /** Build one synthetic micrograph.
+   *  o = {w,h,count,diamPx,barNm,barPx,gradient,contrast,noise,blur,bright,touch,labelFont,labelSize,labelText,seed}
+   */
+  function makeImage(o) {
+    const W = o.w || 512, H = o.h || 384;
+    const rand = rng(o.seed || 7);
+    const img = new Float32Array(W * H);
+    const bg = 0.74;
+    const bgAt = (x, y) => o.gradient ? bg * (0.45 + 0.95 * (x / W)) * (0.9 + 0.2 * (y / H)) : bg;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) img[y * W + x] = bgAt(x, y);
+
+    const r = o.diamPx / 2;
+    const parts = [];
+    const barY = H - 26;
+    const barX0 = 26;
+    const barX1 = barX0 + (o.barPx || 60);
+    const labelTop = barY - 26;
+    const avoidBar = (x, y) => (x > barX0 - 30 && x < barX1 + 130 && y > labelTop - 16 && y < H);
+
+    let guard = 0;
+    if (o.cluster) {
+      // an aggregated sample: particles are laid down in tight groups that
+      // overlap each other, the way a sintered or flocculated powder looks.
+      // Nothing here is a clean isolated particle, which is the point.
+      const centres = [];
+      const gap = r * 2 * (o.clusterGap == null ? 2.4 : o.clusterGap);
+      const maxPer = o.clusterMax || 9;
+      const spread = r * (o.clusterSpread == null ? 1.15 : o.clusterSpread);
+      while (parts.length < o.count && guard++ < 12000) {
+        let c = centres.length ? centres[centres.length - 1] : null;
+        if (!c || c.n >= maxPer || rand() < 0.18) {
+          const cx = 10 + rand() * (W - 20), cy = 10 + rand() * (H - 60);
+          if (avoidBar(cx, cy)) continue;
+          let ok = true;
+          for (const q of centres) if (Math.hypot(q.x - cx, q.y - cy) < gap) { ok = false; break; }
+          if (!ok) continue;
+          c = { x: cx, y: cy, n: 0 };
+          centres.push(c);
+        }
+        const ang = rand() * 2 * Math.PI;
+        const rad = rand() * spread;
+        const x = c.x + Math.cos(ang) * rad;
+        const y = c.y + Math.sin(ang) * rad;
+        if (x < r + 2 || y < r + 2 || x > W - r - 2 || y > H - r - 2) continue;
+        parts.push({ x: x, y: y, r: r });
+        c.n++;
+      }
+    } else {
+    while (parts.length < o.count && guard++ < 6000) {
+      const x = 8 + rand() * (W - 16);
+      const y = 8 + rand() * (H - 40);
+      if (avoidBar(x, y)) continue;
+      const minD = o.touch ? (2 * r + 1) : (2 * r + 6);
+      let clash = false;
+      for (const p of parts) {
+        if (Math.hypot(p.x - x, p.y - y) < (o.touch ? 2 * r - 1 : minD)) { clash = true; break; }
+      }
+      if (clash) continue;
+      if (x < r + 2 || y < r + 2 || x > W - r - 2 || y > H - r - 2) continue;
+      parts.push({ x: x, y: y, r: r });
+    }
+    }
+
+    if (o.layout === 'chain') {
+      // controlled overlap: rows of particles at an exact centre distance, so
+      // the bench can say where the splitter stops working instead of only
+      // reporting one dense case.
+      parts.length = 0;
+      const d = o.diamPx * o.sep;
+      const per = o.per || 3;
+      const rowGap = o.diamPx * 2.8;
+      let yy = Math.max(12, o.diamPx + 6);
+      while (yy < H - 44) {
+        let xx = o.diamPx + 8;
+        while (xx + d * (per - 1) < W - o.diamPx - 8) {
+          for (let k = 0; k < per; k++) parts.push({ x: xx + k * d, y: yy, r: r });
+          xx += d * (per - 1) + o.diamPx * 2.4;
+        }
+        yy += rowGap;
+      }
+    }
+    const amp = o.contrast == null ? 0.55 : o.contrast;
+    for (const p of parts) {
+      // a real powder is not one flat tone: every primary particle has its own
+      // thickness and its own contrast, and that is what makes a clump of them
+      // still readable to a microscopist. `grain` draws that variation.
+      const ampP = o.grain ? amp * (1 - o.grain + 2 * o.grain * rand()) : amp;
+      const x0 = Math.max(0, Math.floor(p.x - p.r - 2)), x1 = Math.min(W - 1, Math.ceil(p.x + p.r + 2));
+      const y0 = Math.max(0, Math.floor(p.y - p.r - 2)), y1 = Math.min(H - 1, Math.ceil(p.y + p.r + 2));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const d = Math.hypot(x - p.x, y - p.y);
+          const cov = clamp((p.r + 0.5 - d) / 1.3, 0, 1);
+          if (cov <= 0) continue;
+          const local = bgAt(x, y);
+          const target = o.bright ? Math.min(1, local + ampP) : local * (1 - ampP);
+          img[y * W + x] = img[y * W + x] * (1 - cov) + target * cov;
+        }
+      }
+    }
+
+    let out = o.blur === 0 ? img : blur(img, W, H, o.blur == null ? 0.9 : o.blur);
+    const noise = o.noise == null ? 0.015 : o.noise;
+    for (let i = 0; i < out.length; i++) out[i] = clamp(out[i] + gaussNoise(rand) * noise, 0, 1);
+
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    const id = cx.createImageData(W, H);
+    for (let i = 0, p = 0; i < out.length; i++, p += 4) {
+      const v = Math.round(out[i] * 255);
+      id.data[p] = v; id.data[p + 1] = v; id.data[p + 2] = v; id.data[p + 3] = 255;
+    }
+    cx.putImageData(id, 0, 0);
+
+    // the scale bar: a white bar, plus its printed label
+    cx.fillStyle = '#fff';
+    cx.fillRect(barX0, barY, barX1 - barX0, 3);
+    if (o.labelText !== null) {
+      const fs = o.labelSize || 11;
+      cx.font = '600 ' + fs + 'px ' + (o.labelFont || 'Arial, sans-serif');
+      cx.textBaseline = 'alphabetic';
+      cx.fillStyle = '#fff';
+      cx.fillText(o.labelText || (o.barNm + ' nm'), barX0, barY - 6);
+    }
+
+    const data = cx.getImageData(0, 0, W, H);
+    return {
+      canvas: cv, data: data, w: W, h: H, parts: parts,
+      bar: { x0: barX0, x1: barX1, y: barY + 1.5 },
+      nmPerPx: o.barNm / (barX1 - barX0),
+      truthNm: o.diamPx * (o.barNm / (barX1 - barX0)),
+    };
+  }
+
+  function toFile(img, name) {
+    return new Promise((resolve) => {
+      img.canvas.toBlob((blob) => resolve(new File([blob], name, { type: 'image/png' })), 'image/png');
+    });
+  }
+
+  function opts(extra) {
+    return Object.assign({
+      method: 'otsu', bgMethod: 'off', polarity: 'auto', preblur: 1,
+      minAreaPx: 12, minRound: 0.75, thresholdOffset: 0, split: true, excludeBorder: false,
+    }, extra || {});
+  }
+
+  /** Run detection and score every particle against the known truth. */
+  function score(img, o) {
+    const res = NSEngine.detect(img.data.data, img.w, img.h, o || opts());
+    const k = img.nmPerPx;
+    const used = new Set();
+    const errs = [];
+    const meas = [];
+    for (const p of img.parts) {
+      let best = null, bestD = Infinity;
+      for (let i = 0; i < res.objects.length; i++) {
+        if (used.has(i)) continue;
+        const ob = res.objects[i];
+        const d = Math.hypot(ob.cx - p.x, ob.cy - p.y);
+        if (d < bestD && d < p.r * 1.1) { bestD = d; best = i; }
+      }
+      if (best == null) continue;
+      used.add(best);
+      const ob = res.objects[best];
+      // a particle under the pixel floor is not reported, so it does not enter
+      // the error either
+      if (ob.belowFloor) continue;
+      const err = (ob.dEqPx - 2 * p.r) * k;
+      errs.push(err);
+      meas.push(ob.dEqPx * k);
+    }
+    const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    const bias = mean(errs);
+    const rmse = Math.sqrt(mean(errs.map((e) => e * e)));
+    return {
+      found: res.objects.length,
+      matched: errs.length,
+      bias: +bias.toFixed(3),
+      rmse: +rmse.toFixed(3),
+      meanTrue: +img.truthNm.toFixed(2),
+      meanMeas: +mean(meas).toFixed(2),
+      refusal: res.info.refusal ? res.info.refusal.code : null,
+      info: res.info,
+    };
+  }
+
+  const results = {
+    size: [], sizeDefault: [], denseBg: [], clumps: [], aggregated: [], lowres: [], ocr: { rows: [] },
+    illum: [], shape: [], agree: null, batch: null, env: {},
+    overlap: [], clahe: [], bgModel: [],
+  };
+
+  // exposed for the debugging driver; the shipped tool never loads this page
+  window.NSBENCH = { makeImage: (o) => makeImage(o), score: score, opts: opts, rng: rng };
+
+  // ------------------------------------------------------------- size cases
+  const SIZE_CASES = [
+    { name: '13 nm clean', count: 70, diamPx: 16, barNm: 50, barPx: 62, seed: 11 },
+    { name: '13 nm realistic', count: 70, diamPx: 16, barNm: 50, barPx: 62, seed: 12, noise: 0.03, blur: 1.1, contrast: 0.45 },
+    { name: '5 nm', count: 80, diamPx: 12, barNm: 50, barPx: 119, seed: 13 },
+    { name: '25 nm', count: 55, diamPx: 20, barNm: 50, barPx: 40, seed: 14 },
+    { name: '60 nm', count: 30, diamPx: 24, barNm: 100, barPx: 40, seed: 15 },
+    { name: 'bright SEM', count: 45, diamPx: 18, barNm: 200, barPx: 60, seed: 16, bright: true },
+    { name: 'touching', count: 90, diamPx: 14, barNm: 50, barPx: 60, seed: 17, touch: true },
+    { name: 'low contrast', count: 60, diamPx: 16, barNm: 50, barPx: 62, seed: 18, contrast: 0.08, noise: 0.02 },
+  ];
+
+  function sizeCases() {
+    // The published table: background correction off, so the number measures
+    // the detector alone and stays comparable with earlier builds.
+    SIZE_CASES.forEach((c) => {
+      const img = makeImage(Object.assign({ w: 512, h: 384 }, c, { labelText: null }));
+      const s = score(img, opts());
+      results.size.push({
+        case: c.name, truth: img.parts.length, found: s.found, matched: s.matched,
+        bias: s.bias, rmse: s.rmse, meanTrue: s.meanTrue, meanMeas: s.meanMeas,
+        bad: s.matched < img.parts.length * 0.9,
+      });
+    });
+    // The same eight cases with the shipped default (polynomial surface), so
+    // the default itself is measured and not assumed harmless.
+    SIZE_CASES.forEach((c) => {
+      const img = makeImage(Object.assign({ w: 512, h: 384 }, c, { labelText: null }));
+      const s = score(img, opts({ bgMethod: 'flat' }));
+      results.sizeDefault.push({
+        case: c.name, truth: img.parts.length, found: s.found, matched: s.matched,
+        bias: s.bias, rmse: s.rmse, meanTrue: s.meanTrue, meanMeas: s.meanMeas,
+        bad: s.matched < img.parts.length * 0.9,
+      });
+    });
+  }
+
+  // -------------------------------------------------------------- OCR cases
+  const OCR_CASES = [
+    { text: '50 nm', barNm: 50, px: 62, font: 'Arial, sans-serif', size: 11 },
+    { text: '50 nm', barNm: 50, px: 62, font: '"DejaVu Sans", sans-serif', size: 10 },
+    { text: '50 nm', barNm: 50, px: 62, font: 'Verdana, sans-serif', size: 12 },
+    { text: '100 nm', barNm: 100, px: 88, font: 'Arial, sans-serif', size: 11 },
+    { text: '100 nm', barNm: 100, px: 88, font: '"DejaVu Sans", sans-serif', size: 9 },
+    { text: '20 nm', barNm: 20, px: 44, font: 'Arial, sans-serif', size: 10 },
+    { text: '200 nm', barNm: 200, px: 74, font: 'Arial, sans-serif', size: 11 },
+    { text: '500 nm', barNm: 500, px: 96, font: '"DejaVu Sans", sans-serif', size: 11 },
+    { text: '30 nm', barNm: 30, px: 52, font: 'Arial, sans-serif', size: 10 },
+    { text: '80 nm', barNm: 80, px: 70, font: 'Verdana, sans-serif', size: 10 },
+    { text: '150 nm', barNm: 150, px: 82, font: 'Arial, sans-serif', size: 11 },
+    { text: '10 nm', barNm: 10, px: 40, font: 'Arial, sans-serif', size: 11 },
+    { text: '1 µm', barNm: 1000, px: 92, font: 'Arial, sans-serif', size: 11 },
+    { text: '25 nm', barNm: 25, px: 48, font: '"DejaVu Sans", sans-serif', size: 12 },
+    { text: '50 nm', barNm: 50, px: 62, font: 'Arial, sans-serif', size: 14 },
+    { text: '100 nm', barNm: 100, px: 88, font: 'Arial, sans-serif', size: 13 },
+    { text: '2 µm', barNm: 2000, px: 80, font: 'Arial, sans-serif', size: 11 },
+    { text: '1 µm', barNm: 1000, px: 92, font: '"DejaVu Sans", sans-serif', size: 10 },
+    { text: '1.5 µm', barNm: 1500, px: 80, font: 'Arial, sans-serif', size: 11 },
+    { text: '5 nm', barNm: 5, px: 34, font: 'Arial, sans-serif', size: 11 },
+    { text: '0.5 µm', barNm: 500, px: 80, font: 'Arial, sans-serif', size: 11 },
+    { text: '2.5 nm', barNm: 2.5, px: 40, font: 'Arial, sans-serif', size: 11 },
+    { text: '0.2 µm', barNm: 200, px: 76, font: 'Verdana, sans-serif', size: 11 },
+  ];
+
+  function ocrCases() {
+    let exact = 0, rejected = 0, wrong = 0, nobar = 0;
+    OCR_CASES.forEach((c, i) => {
+      const diamPx = 16;
+      const img = makeImage({
+        w: 512, h: 384, count: 40, diamPx: diamPx, barNm: c.barNm, barPx: c.px,
+        labelText: c.text, labelFont: c.font, labelSize: c.size, seed: 200 + i,
+      });
+      // particle statistics come from a detection with no calibration
+      const det = NSEngine.detect(img.data.data, img.w, img.h, opts());
+      const objs = det.objects;
+      const meds = objs.map((o) => o.dEqPx).sort((a, b) => a - b);
+      const med = meds.length ? meds[meds.length >> 1] : 0;
+      const gray = NSEngine.toGray(img.data.data, img.w, img.h);
+      const bars = NSAutoBar.find(gray, img.w, img.h);
+      const cal = NSCalibrate.autoCalibrate({
+        gray: gray, w: img.w, h: img.h,
+        meta: { barNm: null, mag: null },
+        bars: bars, barPx: 0, particlePxMedian: med, count: objs.length,
+      });
+      const ok = cal.all.filter((c2) => c2.source === 'ocr' && c2.ok);
+      const top = ok[0] || null;
+      let status = 'nobar';
+      if (!bars.length) status = 'nobar';
+      else if (top) status = (Math.abs(top.valueNm - c.barNm) < 1e-6) ? 'exact' : 'wrong';
+      else if (cal.all.some((c2) => c2.source === 'ocr')) status = 'rejected';
+      else status = 'noread';
+      if (status === 'exact') exact++;
+      else if (status === 'rejected' || status === 'noread') rejected++;
+      else if (status === 'wrong') wrong++;
+      else nobar++;
+      results.ocr.rows.push({
+        case: c.text + ' · ' + c.size + 'px · ' + (c.font.split(',')[0].replace(/"/g, '') || 'Arial'),
+        truth: c.text,
+        read: top ? top.label : (cal.all.find((c2) => c2.source === 'ocr') ? cal.all.find((c2) => c2.source === 'ocr').label : '—'),
+        status: status,
+      });
+    });
+    results.ocr.total = OCR_CASES.length;
+    results.ocr.exact = exact;
+    results.ocr.rejected = rejected;
+    results.ocr.wrongAccepted = wrong;
+    results.ocr.nobar = nobar;
+    results.ocr.rows.forEach((r) => { if (r.status === 'noread') r.status = 'rejected'; });
+  }
+
+  // ------------------------------------------------------ illumination cases
+  function illumCases() {
+    const base = { w: 512, h: 384, count: 55, diamPx: 18, barNm: 50, barPx: 62, seed: 31, gradient: true, labelText: null };
+    const img = makeImage(base);
+    const variants = [
+      { method: 'bg off', o: opts({ bgMethod: 'off' }) },
+      { method: 'polynomial surface', o: opts({ bgMethod: 'flat' }) },
+      { method: 'local Otsu', o: opts({ method: 'local_otsu' }) },
+      { method: 'surface + local Otsu', o: opts({ bgMethod: 'flat', method: 'local_otsu' }) },
+    ];
+    variants.forEach((v) => {
+      const s = score(img, v.o);
+      results.illum.push({
+        method: v.method, found: s.found, matched: s.matched,
+        bias: s.bias, rmse: s.rmse, meanTrue: s.meanTrue, meanMeas: s.meanMeas,
+      });
+    });
+  }
+
+  // ------------------------------------------------------- dense background
+  // Above 30% coverage the masked surface gives up and the old estimate is a
+  // block quantile. This measures the tiled estimate against it on the two
+  // fields where the difference shows: a dense dark field and a dense bright
+  // one. The same image, same seed, only the background path changes.
+  function denseBgCases() {
+    const scen = [
+      { name: 'dense dark, 320', count: 320, diamPx: 16, bright: false, seed: 51 },
+      { name: 'dense bright, 320', count: 320, diamPx: 16, bright: true, seed: 52 },
+      { name: 'dense dark, 200 + gradient', count: 200, diamPx: 18, bright: false, seed: 53, gradient: true },
+      { name: 'dense bright, 200 + gradient', count: 200, diamPx: 18, bright: true, seed: 54, gradient: true },
+    ];
+    scen.forEach((c) => {
+      const img = makeImage({
+        w: 512, h: 384, count: c.count, diamPx: c.diamPx, barNm: 50, barPx: 60,
+        seed: c.seed, labelText: null, touch: true, bright: !!c.bright, gradient: !!c.gradient,
+      });
+      const off = score(img, opts({ bgMethod: 'off' }));
+      const quart = score(img, opts({ bgMethod: 'flat', bgDense: 'quartile' }));
+      const tiled = score(img, opts({ bgMethod: 'flat', bgDense: 'tiled' }));
+      results.denseBg.push({
+        case: c.name, truth: img.parts.length,
+        maskFrac: +off.info.maskAreaFrac.toFixed(3),
+        offFound: off.found, offBias: off.bias, offRmse: off.rmse,
+        quartFound: quart.found, quartBias: quart.bias, quartRmse: quart.rmse,
+        tiledFound: tiled.found, tiledBias: tiled.bias, tiledRmse: tiled.rmse,
+      });
+    });
+  }
+
+  // -------------------------------------------------------------- clump cases
+  function clumpCases() {
+    const scen = [
+      { name: 'touching, 90', count: 90, diamPx: 14, seed: 11 },
+      { name: 'dense, 140', count: 140, diamPx: 14, seed: 12 },
+      { name: 'dense, 200', count: 200, diamPx: 14, seed: 13 },
+      { name: 'overlapping, 120', count: 120, diamPx: 16, seed: 14 },
+    ];
+    scen.forEach((c) => {
+      const img = makeImage({ w: 512, h: 384, count: c.count, diamPx: c.diamPx, barNm: 50, barPx: 60, seed: c.seed, touch: true, labelText: null });
+      const on = score(img, opts({ split: true }));
+      const off = score(img, opts({ split: false }));
+      results.clumps.push({
+        case: c.name, truth: img.parts.length,
+        onFound: on.found, onBias: on.bias, onRmse: on.rmse, pieces: on.info.pieces,
+        onRefusal: on.refusal, offFound: off.found, offBias: off.bias, offRmse: off.rmse,
+      });
+    });
+    // control: nothing touches, so nothing may be cut in two
+    const ctl = makeImage({ w: 512, h: 384, count: 60, diamPx: 16, barNm: 50, barPx: 62, seed: 19, labelText: null });
+    const sc = score(ctl, opts({ split: true }));
+    results.clumps.push({
+      case: 'control: none touching', truth: ctl.parts.length,
+      onFound: sc.found, onBias: sc.bias, onRmse: sc.rmse, pieces: sc.info.pieces,
+      offFound: sc.found, offBias: sc.bias, offRmse: sc.rmse,
+    });
+  }
+
+  // --------------------------------------------------------- aggregate cases
+  function aggCases() {
+    // Clumped powders: primaries laid down in overlapping groups. The tool must
+    // refuse the mean when its own separation cannot take them apart.
+    const scen = [
+      { name: 'clumped, 100 primaries', count: 100, diamPx: 12, seed: 71, clusterMax: 10, clusterSpread: 2.4 },
+      { name: 'clumped, 120 primaries', count: 120, diamPx: 12, seed: 104, clusterMax: 12, clusterSpread: 2.5 },
+      { name: 'sintered islands, 250', count: 250, diamPx: 12, seed: 83, clusterMax: 25, clusterSpread: 3.5 },
+      { name: 'sintered islands, 150', count: 150, diamPx: 14, seed: 103, clusterMax: 25, clusterSpread: 4 },
+    ];
+    results.aggregated = scen.map((c) => {
+      const img = makeImage({
+        w: 512, h: 384, count: c.count, diamPx: c.diamPx, barNm: 20, barPx: 60,
+        seed: c.seed, labelText: null, cluster: true, grain: 0.25,
+        clusterMax: c.clusterMax, clusterSpread: c.clusterSpread,
+      });
+      const sc = score(img, opts());
+      const a = sc.info.aggregate || {};
+      return {
+        case: c.name, truth: img.parts.length, trueMean: sc.meanTrue,
+        found: sc.found, meanMeas: sc.meanMeas,
+        clusterAreaFrac: a.clusterAreaFrac, unresolvedFrac: a.unresolvedFrac,
+        refused: !!sc.info.refusal, refusal: sc.refusal,
+      };
+    });
+  }
+
+  // ------------------------------------------------------- resolution cases
+  function lowResCases() {
+    [
+      { name: '16 px particles', diamPx: 16, seed: 21 },
+      { name: '9 px particles', diamPx: 9, seed: 22 },
+      { name: '7 px particles', diamPx: 7, seed: 23 },
+    ].forEach((c) => {
+      const img = makeImage({ w: 512, h: 384, count: 80, diamPx: c.diamPx, barNm: 50, barPx: 60, seed: c.seed, labelText: null });
+      // measured with the floor switched off, so the table can show what the
+      // error would be; the refusal column is the shipped default
+      const s = score(img, opts({ lowResPx: 0 }));
+      results.lowres.push({
+        case: c.name, truth: img.parts.length, found: s.found, matched: s.matched,
+        bias: s.bias, rmse: s.rmse,
+        medianPx: +s.info.medianPx.toFixed(2), lowRes: !!s.info.lowRes,
+        refusal: score(img, opts()).refusal,
+        nBelowFloor: s.info.nBelowFloor || 0,
+      });
+    });
+  }
+
+  // -------------------------------------------------------------- shape cases
+  function shapeCases() {
+    // ellipses with a known axis ratio, drawn the same way as the particles
+    const ratios = [1.0, 0.8, 0.6, 0.45];
+    ratios.forEach((ratio, idx) => {
+      const W = 480, H = 360;
+      const a = 26, b = a * ratio;              // semi-axes in px
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.fillStyle = '#bdbdbd'; cx.fillRect(0, 0, W, H);
+      const placed = [];
+      const srand = rng(700 + idx);
+      let guard = 0;
+      while (placed.length < 14 && guard++ < 2000) {
+        const x = 40 + srand() * (W - 80);
+        const y = 40 + srand() * (H - 100);
+        let clash = false;
+        for (const p of placed) if (Math.hypot(p[0] - x, p[1] - y) < a * 2.6) clash = true;
+        if (clash) continue;
+        placed.push([x, y]);
+        cx.save();
+        cx.translate(x, y);
+        cx.rotate(idx * 0.4);
+        cx.beginPath();
+        cx.ellipse(0, 0, a, b, 0, 0, Math.PI * 2);
+        cx.fillStyle = '#2b2b2b';
+        cx.fill();
+        cx.restore();
+      }
+      const data = cx.getImageData(0, 0, W, H);
+      const res = NSEngine.detect(data.data, W, H, opts({ preblur: 0.8, minRound: 0.25, minAreaPx: 20 }));
+      const objs = res.objects;
+      const asp = objs.map((o) => o.aspectRatio);
+      const sph = objs.map((o) => o.sphericity);
+      const mean = (arr) => arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : 0;
+      results.shape.push({
+        case: 'ellipse b/a = ' + ratio.toFixed(2),
+        aspectTrue: ratio.toFixed(2),
+        aspectMeas: mean(asp).toFixed(3),
+        sphericity: mean(sph).toFixed(3),
+        n: objs.length,
+      });
+    });
+  }
+
+  // ------------------------------------------------- overlap-separation curve
+  // The shape model is a claim about how much overlap can be resolved, so the
+  // claim is measured across separation, not on one dense field. Rows of three
+  // particles at an exact centre distance, uniform tone, everything else equal.
+  function overlapCases() {
+    [0.60, 0.80, 1.00, 1.20, 1.40].forEach((sep) => {
+      const img = makeImage({
+        w: 512, h: 384, count: 0, diamPx: 14, barNm: 50, barPx: 60, seed: 900,
+        labelText: null, layout: 'chain', sep: sep, per: 3,
+      });
+      const on = score(img, opts({ shapeModel: true }));
+      const off = score(img, opts({ shapeModel: false }));
+      results.overlap.push({
+        sep: sep, truth: img.parts.length,
+        onFound: on.found, onMatched: on.matched, onBias: on.bias, onRmse: on.rmse, onRefusal: on.refusal,
+        offFound: off.found, offMatched: off.matched, offBias: off.bias, offRmse: off.rmse, offRefusal: off.refusal,
+      });
+    });
+  }
+
+  // ------------------------------------------------------- CLAHE, on and off
+  function claheCases() {
+    SIZE_CASES.forEach((c) => {
+      const img = makeImage(Object.assign({ w: 512, h: 384 }, c, { labelText: null }));
+      const off = score(img, opts());
+      const on = score(img, opts({ clahe: true }));
+      results.clahe.push({
+        case: c.name, offFound: off.found, offBias: off.bias, offRmse: off.rmse,
+        onFound: on.found, onBias: on.bias, onRmse: on.rmse,
+      });
+    });
+  }
+
+  // ------------------------------------ tiled background: median vs fitted surface
+  function bgModelCases() {
+    const scen = [
+      { name: 'dense dark, 320', count: 320, diamPx: 16, bright: false, seed: 51 },
+      { name: 'dense bright, 320', count: 320, diamPx: 16, bright: true, seed: 52 },
+      { name: 'dense dark, 200 + gradient', count: 200, diamPx: 18, bright: false, seed: 53, gradient: true },
+      { name: 'dense bright, 200 + gradient', count: 200, diamPx: 18, bright: true, seed: 54, gradient: true },
+    ];
+    scen.forEach((c) => {
+      const img = makeImage({
+        w: 512, h: 384, count: c.count, diamPx: c.diamPx, barNm: 50, barPx: 60,
+        seed: c.seed, labelText: null, touch: true, bright: !!c.bright, gradient: !!c.gradient,
+      });
+      const bil = score(img, opts({ bgMethod: 'flat', bgDense: 'tiled', bgTileModel: 'bilinear' }));
+      const surf = score(img, opts({ bgMethod: 'flat', bgDense: 'tiled', bgTileModel: 'surface' }));
+      results.bgModel.push({
+        case: c.name, truth: img.parts.length,
+        bilFound: bil.found, bilBias: bil.bias, bilRmse: bil.rmse,
+        surfFound: surf.found, surfBias: surf.bias, surfRmse: surf.rmse,
+      });
+    });
+  }
+
+  // ---------------------------------------------------------- agreement case
+  function agreeCase() {
+    const rand = rng(99);
+    const pairs = [];
+    for (let i = 0; i < 40; i++) {
+      const manual = 8 + rand() * 30;
+      const tool = manual + 0.4 + gaussNoise(rand) * 1.2;
+      pairs.push({ tool: +tool.toFixed(2), manual: +manual.toFixed(2) });
+    }
+    const st = NSAgree.analyse(pairs);
+    results.agree = {
+      n: st.n, bias: +st.bias.toFixed(3), sd: +st.sd.toFixed(3),
+      loa: [+st.loa[0].toFixed(2), +st.loa[1].toFixed(2)],
+      within: +st.pctWithin.toFixed(1), slope: +st.slope.toFixed(3),
+      expectedBias: 0.4, expectedSd: 1.2,
+    };
+    results.demoPairs = pairs.map((p) => [p.tool, p.manual]);
+  }
+
+  // -------------------------------------------------------------- batch case
+  async function batchCase() {
+    // six images, calibration by a saved profile, one combined table
+    NSCalibrate.profiles.list().forEach((p) => NSCalibrate.profiles.remove(p.id));
+    const prof = NSCalibrate.profiles.save({ name: 'bench 50 nm', nmPerPx: 0.8065, mag: null });
+    NSCalibrate.profiles.setActive(prof.id);
+    let totalParticles = 0;
+    const perImage = [];
+    for (let i = 0; i < 6; i++) {
+      const img = makeImage({ w: 400, h: 300, count: 35 + i * 4, diamPx: 16, barNm: 50, barPx: 62, seed: 400 + i, labelText: '50 nm', labelSize: 11 });
+      const res = NSEngine.detect(img.data.data, img.w, img.h, opts());
+      perImage.push(res.objects.length);
+      totalParticles += res.objects.length;
+    }
+    results.batch = { images: 6, perImage: perImage, totalParticles: totalParticles, profile: prof.name };
+    NSCalibrate.profiles.remove(prof.id);
+  }
+
+  // ------------------------------------------------------------- run it all
+  async function run() {
+    const t0 = performance.now();
+    sizeCases();
+    denseBgCases();
+    ocrCases();
+    illumCases();
+    clumpCases();
+    overlapCases();
+    claheCases();
+    bgModelCases();
+    aggCases();
+    lowResCases();
+    shapeCases();
+    agreeCase();
+    await batchCase();
+    results.env = {
+      ua: navigator.userAgent,
+      dpr: window.devicePixelRatio,
+      ms: Math.round(performance.now() - t0),
+      date: new Date().toISOString(),
+      charset: NSOcr.CHARSET,
+      upscale: NSOcr.UP,
+    };
+    window.__RESULTS = results;
+    document.getElementById('out').textContent = JSON.stringify(results, null, 1);
+    window.__DONE = true;
+  }
+
+  if (!/nobench/.test(location.search)) run().catch((e) => {
+    window.__ERROR = String(e && e.stack || e);
+    document.getElementById('out').textContent = 'ERROR ' + window.__ERROR;
+    window.__DONE = true;
+  });
+})();
+</script>
+</body>
+</html>

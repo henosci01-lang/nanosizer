@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NanoSizer — قياس الجسيمات من صورة مجهرية</title>
+<meta name="description" content="Particle sizing from TEM / SEM images in the browser: automatic detection, three-layer scale calibration, size and shape, batch tables, Bland-Altman agreement, CSV and a printable report. Arabic and English.">
+<meta name="theme-color" content="#05060a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="topin">
+    <a class="brand" href="#tool">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="26" height="26"><circle cx="16" cy="16" r="14.5" fill="none" stroke="currentColor" stroke-opacity=".35"/><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-opacity=".55"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/><circle cx="25.5" cy="9" r="2.1" fill="currentColor"/><circle cx="7.5" cy="23" r="1.7" fill="currentColor"/></svg>
+      </span>
+      <span class="bname"><b data-i18n="brand">NanoSizer</b><i data-i18n="brandSub">قياس الجسيمات · TEM / SEM</i></span>
+    </a>
+    <nav class="nav">
+      <a href="#tool" data-i18n="navTool">الأداة</a>
+      <a href="#batch" data-i18n="navBatch">الدفعة</a>
+      <a href="#compare" data-i18n="navCompare">المقارنة</a>
+      <a href="#valid" data-i18n="navValid">التحقق</a>
+      <a href="#method" data-i18n="navGuide">الدليل</a>
+    </nav>
+    <div class="tools">
+      <button class="seg" id="installBtn" type="button" hidden data-i18n="install">تثبيت</button>
+      <button class="seg" id="langBtn" type="button" data-i18n="langBtn">EN</button>
+      <button class="icon" id="themeBtn" type="button" data-i18n-aria="themeBtn" aria-label="الوضع الفاتح">
+        <svg class="i-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 14.5A8.2 8.2 0 019.5 4a8.4 8.4 0 1010.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="kicker"><i></i>NanoSizer</p>
+    <h1 data-i18n="heroTitle">من صورة مجهرية إلى <em>توزيع حجمي</em></h1>
+    <p class="lede" data-i18n="heroLede"></p>
+    <div class="chips">
+      <span class="chip"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l5 5L20 6"/></svg><span data-i18n="chipOffline">يعمل بلا إنترنت</span></span>
+      <span class="chip"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l5 5L20 6"/></svg><span data-i18n="chipNoInstall">بلا تثبيت</span></span>
+      <span class="chip"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l5 5L20 6"/></svg><span data-i18n="chipShape">حجم وشكل</span></span>
+      <span class="chip"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l5 5L20 6"/></svg><span data-i18n="chipExport">CSV + تقرير</span></span>
+      <span class="chip"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l5 5L20 6"/></svg><span data-i18n="chipInstall">يُثبَّت على الموبايل</span></span>
+    </div>
+  </section>
+
+  <!-- 1 ---------------------------------------------------------- images -->
+  <section class="card" id="tool">
+    <div class="chead">
+      <span class="num">1</span>
+      <div>
+        <h2 data-i18n="s1">الصور</h2>
+        <p data-i18n="s1desc"></p>
+      </div>
+    </div>
+
+    <div class="drop" id="drop" role="button" tabindex="0" data-i18n-aria="dropTitle">
+      <div class="dropin">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V15"/></svg>
+        <b data-i18n="dropTitle">اسحبي الصور هنا</b>
+        <span data-i18n="dropSub">أو اضغطي للاختيار</span>
+      </div>
+    </div>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+
+    <div class="thumbs" id="thumbs"></div>
+
+    <div class="stage" id="stage">
+      <canvas id="view"></canvas>
+      <div class="hint" id="stageHint" data-i18n="drawHint">ارسمي خطاً فوق شريط المقياس</div>
+      <div class="stagebar">
+        <span class="stag" id="activeName"></span>
+        <button class="mini" id="redraw" type="button" data-i18n="redraw">إعادة رسم الشريط</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 ----------------------------------------------------- calibration -->
+  <section class="card" id="step2" hidden>
+    <div class="chead">
+      <span class="num">2</span>
+      <div>
+        <h2 data-i18n="s2">المعايرة</h2>
+        <p data-i18n="s2desc"></p>
+      </div>
+      <span class="tag warn" id="calTag" data-i18n="calNo">غير معايَرة</span>
+    </div>
+
+    <div class="calstatus">
+      <span class="calkey" data-i18n="calSource">مصدر المعايرة</span>
+      <b id="calSource">—</b>
+    </div>
+
+    <!-- layer A: instrument profile -->
+    <div class="layer">
+      <div class="layerhead">
+        <span class="layertag">A</span>
+        <div><b data-i18n="profTitle">بروفايل الميكروسكوب</b><i data-i18n="profSub"></i></div>
+      </div>
+      <div class="profrow">
+        <select id="profSel" class="grow"></select>
+        <button class="mini2" id="profUse" type="button" data-i18n="profApply">استخدام</button>
+        <button class="mini2" id="profAct" type="button" data-i18n="profSetActive">اجعليه نشطاً</button>
+        <button class="mini2" id="profDel" type="button" data-i18n="profDelete">حذف</button>
+      </div>
+      <div class="profrow">
+        <input type="text" id="profName" data-i18n-ph="profNamePh" placeholder="اسم البروفايل">
+        <input type="number" id="profMag" data-i18n-ph="profMagPh" placeholder="التكبير" min="0" step="1">
+        <button class="mini2" id="profSave" type="button" data-i18n="profSave">حفظ الحالي كبروفايل</button>
+      </div>
+      <p class="fine" id="profHint"></p>
+    </div>
+
+    <!-- layers B and C: read the label -->
+    <div class="layer">
+      <div class="layerhead">
+        <span class="layertag">B</span><span class="layertag">C</span>
+        <div><b data-i18n="autoCalTitle">قراءة الرقم</b><i data-i18n="autoCalSub"></i></div>
+        <button class="ghost" id="autoCal" type="button">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+          <span data-i18n="autoCal">معايرة تلقائية</span>
+        </button>
+      </div>
+      <div id="calSuggest"></div>
+    </div>
+
+    <div class="grid3">
+      <label class="field">
+        <span data-i18n="barReal">طول الشريط الحقيقي</span>
+        <div class="row"><input type="number" id="barNm" min="0.01" step="0.1" value="50"><em>nm</em></div>
+      </label>
+      <div class="field">
+        <span data-i18n="barPxLabel">طول الشريط بالبكسل</span>
+        <div class="row"><b class="val" id="barPx">—</b></div>
+      </div>
+      <div class="field">
+        <span data-i18n="factor">المعامل</span>
+        <div class="row"><b class="val" id="nmPerPx">—</b></div>
+      </div>
+    </div>
+    <p class="fine" data-i18n="manualWins">الرسم اليدوي هو المرجع دائماً.</p>
+  </section>
+
+  <!-- 3 -------------------------------------------------------- detection -->
+  <section class="card" id="step3" hidden>
+    <div class="chead">
+      <span class="num">3</span>
+      <div>
+        <h2 data-i18n="s3">الكشف والقياس</h2>
+        <p data-i18n="s3desc"></p>
+      </div>
+    </div>
+
+    <div class="grid3">
+      <label class="field">
+        <span data-i18n="method">طريقة العتبة</span>
+        <select id="method">
+          <option value="otsu" data-i18n="methodOtsu">Otsu (عام)</option>
+          <option value="local_otsu" data-i18n="methodLocal">Otsu محلي</option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-i18n="bg">إزالة الخلفية</span>
+        <select id="bgMethod">
+          <option value="flat" data-i18n="bgFlat">سطح إضاءة (كثير حدود)</option>
+          <option value="off" data-i18n="bgOff">بلا</option>
+          <option value="divide" data-i18n="bgDivide">قسمة</option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-i18n="polarity">الجسيمات</span>
+        <select id="polarity">
+          <option value="auto" data-i18n="polAuto">تلقائي</option>
+          <option value="dark" data-i18n="polDark">غامقة</option>
+          <option value="bright" data-i18n="polBright">فاتحة</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="grid4">
+      <label class="field">
+        <span><span data-i18n="preblur">التنعيم</span> <b class="mono" id="preblurVal">1.0</b></span>
+        <input type="range" id="preblur" min="0" max="3" step="0.2" value="1">
+      </label>
+      <label class="field">
+        <span><span data-i18n="minArea">أصغر مساحة</span> <b class="mono" id="minAreaVal">12</b></span>
+        <input type="range" id="minArea" min="4" max="120" step="2" value="12">
+      </label>
+      <label class="field">
+        <span><span data-i18n="minDiam">حد الدقة — أصغر قطر يُقاس</span> <b class="mono" id="minDiamVal">12</b> <small class="mono" id="minDiamNm"></small></span>
+        <input type="range" id="minDiam" min="6" max="30" step="1" value="12">
+      </label>
+      <label class="field">
+        <span><span data-i18n="minRound">أدنى استدارة</span> <b class="mono" id="minRoundVal">0.75</b></span>
+        <input type="range" id="minRound" min="0.2" max="0.95" step="0.01" value="0.75">
+      </label>
+      <label class="field">
+        <span><span data-i18n="thrOffset">تعديل العتبة</span> <b class="mono" id="thrOffsetVal">0.000</b></span>
+        <input type="range" id="thrOffset" min="-0.15" max="0.15" step="0.005" value="0">
+      </label>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="run" type="button" data-i18n="run">كشف الجسيمات</button>
+      <button class="ghost" id="runAll" type="button" data-i18n="runAll">تشغيل على كل الصور</button>
+      <label class="chk"><input type="checkbox" id="split" checked><span data-i18n="split">فصل الجسيمات المتلامسة</span></label>
+      <label class="chk"><input type="checkbox" id="excludeBorder"><span data-i18n="excludeBorder">استبعاد ما يلمس الحدود</span></label>
+      <label class="chk"><input type="checkbox" id="aggOverride"><span data-i18n="aggOverride">قياس رغم رفض التكتل</span></label>
+    </div>
+  </section>
+
+  <!-- 4 ---------------------------------------------------------- results -->
+  <section class="card results" id="results" hidden>
+    <div class="chead">
+      <span class="num">4</span>
+      <div>
+        <h2 data-i18n="s4">النتائج</h2>
+        <p id="resSummary"></p>
+      </div>
+    </div>
+
+    <div id="refusal" hidden>
+      <div class="refuse">
+        <b id="refuseTitle">—</b>
+        <p id="refuseTxt"></p>
+        <p class="fine" data-i18n="refuseHint"></p>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles">
+      <div class="tile key"><span data-i18n="mean">المتوسط</span><b id="tMean">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="sd">الانحراف المعياري</span><b id="tSd">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="cv">CV</span><b id="tCv">—</b></div>
+      <div class="tile"><span data-i18n="pdi">PDI</span><b id="tPdi">—</b></div>
+      <div class="tile"><span data-i18n="count">عدد الجسيمات</span><b id="tN">—</b></div>
+      <div class="tile"><span data-i18n="d10">d10</span><b id="tD10">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="d50">d50</span><b id="tD50">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="d90">d90</span><b id="tD90">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="feret">أقصى Feret</span><b id="tFeret">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="feretMin">أدنى Feret</span><b id="tFeretMin">—<small>nm</small></b></div>
+      <div class="tile"><span data-i18n="aspect">نسبة الطول/العرض</span><b id="tAspect">—</b></div>
+      <div class="tile"><span data-i18n="sphericity">Sphericity</span><b id="tSpher">—</b></div>
+      <div class="tile"><span data-i18n="range">المدى</span><b id="tRange">—</b></div>
+    </div>
+
+    <div class="chartwrap">
+      <canvas id="hist"></canvas>
+      <div class="legend">
+        <span><i class="sw-bar"></i><span data-i18n="measured">القياس</span></span>
+        <span><i class="sw-fit"></i><span data-i18n="fit">توزيع لوغاريتمي</span></span>
+        <span><i class="sw-mean"></i><span data-i18n="mean">المتوسط</span></span>
+      </div>
+    </div>
+
+    <div id="notes"></div>
+    <p class="fine" data-i18n="shapeHint"></p>
+
+    <div class="actions">
+      <button id="csv" type="button" data-i18n="csv">تصدير CSV</button>
+      <button id="report" type="button" data-i18n="report">تقرير PDF</button>
+      <select id="material" class="mat">
+        <option value="gold">Au — plasmonic</option>
+        <option value="cdse">CdSe — quantum dot</option>
+        <option value="mag">Fe₃O₄ — magnetic</option>
+        <option value="cnt">CNT</option>
+      </select>
+      <button class="primary" id="atlas" type="button" data-i18n="atlas">افتح Nano Atlas</button>
+    </div>
+
+    <div class="tbl"><table id="tbl"><thead><tr>
+      <th>#</th><th>x</th><th>y</th><th>d (nm)</th><th>Feret<sub>max</sub></th><th>Feret<sub>min</sub></th>
+      <th data-i18n="aspect">نسبة</th><th data-i18n="sphericity">Sphericity</th>
+      <th data-i18n="roundness">استدارة</th><th data-i18n="areaPx">مساحة</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- 5 ------------------------------------------------------------ batch -->
+  <section class="card" id="batch" hidden>
+    <div class="chead">
+      <span class="num">5</span>
+      <div>
+        <h2 data-i18n="s5">الدفعة</h2>
+        <p data-i18n="s5desc"></p>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="batchRun" type="button" data-i18n="batchRun">تشغيل الدفعة</button>
+      <button id="batchCsv" type="button" data-i18n="batchCsv">CSV للدفعة</button>
+      <span class="fine" id="batchStatus"></span>
+    </div>
+    <p class="fine" id="batchEmpty" data-i18n="batchEmpty"></p>
+    <div class="tbl"><table id="batchTbl"><thead><tr>
+      <th data-i18n="batchColImage">الصورة</th>
+      <th data-i18n="batchColN">العدد</th>
+      <th data-i18n="batchColMean">المتوسط (nm)</th>
+      <th data-i18n="batchColSd">الانحراف</th>
+      <th data-i18n="batchColCv">CV</th>
+      <th data-i18n="batchColD50">d50</th>
+      <th data-i18n="batchColFeret">أقصى Feret</th>
+      <th data-i18n="batchColShape">Sphericity</th>
+      <th data-i18n="batchColCal">المعايرة</th>
+      <th data-i18n="batchColStatus">الحالة</th>
+    </tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <!-- 6 ------------------------------------------------------- comparison -->
+  <section class="card" id="compare" hidden>
+    <div class="chead">
+      <span class="num">6</span>
+      <div>
+        <h2 data-i18n="s6">المقارنة</h2>
+        <p data-i18n="s6desc"></p>
+      </div>
+    </div>
+    <div class="cmp" id="cmp"></div>
+    <p class="fine" id="cmpEmpty" data-i18n="cmpEmpty">شغّلي الكشف على صورتين على الأقل لتظهر المقارنة.</p>
+
+    <div class="ba">
+      <h3 class="sub" data-i18n="baTitle">Bland-Altman</h3>
+      <p class="body" data-i18n="baDesc"></p>
+      <div class="actions">
+        <button id="baImport" type="button" data-i18n="baImport">رفع قياسات يدوية (CSV)</button>
+        <button id="baDemo" type="button" data-i18n="baDemo">مثال جاهز</button>
+        <button id="baClear" type="button" data-i18n="baClear">مسح</button>
+        <input type="file" id="baFile" accept=".csv,.txt,text/csv" hidden>
+      </div>
+      <p class="fine" id="baStatus"></p>
+      <div class="bagrid" id="baStats"></div>
+      <canvas id="baPlot"></canvas>
+      <p class="fine" data-i18n="baNote"></p>
+    </div>
+  </section>
+
+  <!-- 7 ------------------------------------------------------- validation -->
+  <section class="card" id="valid">
+    <div class="chead">
+      <span class="num">7</span>
+      <div>
+        <h2 data-i18n="s7">التحقق — أرقام الأداة نفسها</h2>
+        <p data-i18n="s7desc"></p>
+      </div>
+    </div>
+
+    <h3 class="sub" data-i18n="vSynthetic">صور اصطناعية</h3>
+    <div class="tbl">
+      <table id="validTbl">
+        <thead><tr>
+          <th data-i18n="vCase">الحالة</th>
+          <th data-i18n="vTruth">العدد الحقيقي</th>
+          <th data-i18n="vFound">العدد المكتشف</th>
+          <th data-i18n="vBias">خطأ الجسيم</th>
+          <th data-i18n="vRmse">RMSE</th>
+          <th data-i18n="vMean">المتوسط الحقيقي ← المقاس</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <h3 class="sub" data-i18n="vDefaultBg">الإعداد الافتراضي نفسه</h3>
+    <p class="body" data-i18n="vDefaultBgDesc"></p>
+    <div class="tbl">
+      <table id="defaultBgTbl"><thead><tr>
+        <th data-i18n="vCase">الحالة</th>
+        <th data-i18n="vTruth">العدد الحقيقي</th>
+        <th data-i18n="vFound">العدد المكتشف</th>
+        <th data-i18n="vBias">خطأ الجسيم</th>
+        <th data-i18n="vRmse">RMSE</th>
+        <th data-i18n="vMean">المتوسط الحقيقي ← المقاس</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vClump">فصل الجسيمات المتلامسة</h3>
+    <p class="body" data-i18n="vClumpDesc"></p>
+    <div class="tbl">
+      <table id="clumpTbl"><thead><tr>
+        <th data-i18n="vCase">الحالة</th>
+        <th data-i18n="vTruth">العدد الحقيقي</th>
+        <th data-i18n="vClumpOn">بالفصل</th>
+        <th data-i18n="vClumpOff">بدون فصل</th>
+        <th data-i18n="vClumpBias">خطأ القطر (فصل / بدون)</th>
+        <th data-i18n="vClumpPieces">جسيمات فُصلت</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vOverlap">منحنى الفصل: التداخل مقابل العدد</h3>
+    <p class="body" data-i18n="vOverlapDesc"></p>
+    <div class="tbl">
+      <table id="overlapTbl"><thead><tr>
+        <th data-i18n="vOverlapSep">مسافة المركز</th>
+        <th data-i18n="vOverlapTruth">الحقيقي</th>
+        <th data-i18n="vOverlapOff">بلا نموذج الشكل</th>
+        <th data-i18n="vOverlapOn">بنموذج الشكل</th>
+        <th data-i18n="vOverlapNote">ما تُبلّغ به الأداة</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vAgg">العينات المتكتلة: هل يُرفض القياس؟</h3>
+    <p class="body" data-i18n="vAggDesc"></p>
+    <div class="tbl">
+      <table id="aggTbl"><thead><tr>
+        <th data-i18n="vCase">الحالة</th>
+        <th data-i18n="vTruth">العدد الحقيقي</th>
+        <th data-i18n="vFound">العدد المكتشف</th>
+        <th data-i18n="vAggCluster">مساحة في تكتلات</th>
+        <th data-i18n="vAggUnres">جسيمات لم تُفصل</th>
+        <th data-i18n="vAggVerdict">القرار</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vLowRes">دقة الصورة</h3>
+    <p class="body" data-i18n="vLowResDesc"></p>
+    <div class="tbl">
+      <table id="lowResTbl"><thead><tr>
+        <th data-i18n="vCase">الحالة</th>
+        <th data-i18n="vLowResPx">القطر بالبكسل</th>
+        <th data-i18n="vFound">العدد المكتشف</th>
+        <th data-i18n="vBias">خطأ الجسيم</th>
+        <th data-i18n="vRmse">RMSE</th>
+        <th data-i18n="vLowResFlag">الرفض</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vReal">صور حقيقية من أوراق منشورة</h3>
+    <p class="body" data-i18n="vRealDesc"></p>
+    <div class="tbl">
+      <table id="realTbl"><thead><tr>
+        <th data-i18n="vRealImage">الصورة</th>
+        <th data-i18n="vRealCal">المعايرة</th>
+        <th data-i18n="vRealPub">المنشور</th>
+        <th data-i18n="vRealMeas">المقاس</th>
+        <th data-i18n="vRealDiff">الفرق</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vBar">كاشف الشريط على لوحات منشورة</h3>
+    <p class="body" data-i18n="vBarDesc"></p>
+    <div class="kpis" id="barKpis"></div>
+    <div class="tbl">
+      <table id="barTbl"><thead><tr>
+        <th data-i18n="vBarPanel">اللوحة</th>
+        <th data-i18n="vBarSet">المجموعة</th>
+        <th data-i18n="vBarFound">وُجد الشريط</th>
+        <th data-i18n="vBarRead">قُرئ الرقم</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vOcr">قراءة شريط المقياس (OCR)</h3>
+    <p class="body" data-i18n="vOcrDesc"></p>
+    <div class="kpis" id="ocrKpis"></div>
+    <div class="tbl">
+      <table id="ocrTbl"><thead><tr>
+        <th data-i18n="vOcrCase">الحالة</th>
+        <th data-i18n="vOcrRead">القراءة</th>
+        <th data-i18n="vOcrExact">مطابقة</th>
+        <th data-i18n="vOcrRejected">مرفوضة</th>
+        <th data-i18n="vOcrWrong">مقبولة خطأ</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vIllum">تصحيح الإضاءة</h3>
+    <p class="body" data-i18n="vIllumDesc"></p>
+    <div class="tbl">
+      <table id="illumTbl"><thead><tr>
+        <th data-i18n="bg">تصحيح الخلفية</th>
+        <th data-i18n="vFound">العدد المكتشف</th>
+        <th data-i18n="vBias">خطأ الجسيم</th>
+        <th data-i18n="vRmse">RMSE</th>
+        <th data-i18n="vMean">المتوسط الحقيقي ← المقاس</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vClahe">التباين المحلي قبل العتبة (خيار)</h3>
+    <p class="body" data-i18n="vClaheDesc"></p>
+    <div class="tbl">
+      <table id="claheTbl"><thead><tr>
+        <th data-i18n="vClaheCase">الحالة</th>
+        <th data-i18n="vClaheOff">خطأ الجسيم، مطفأ</th>
+        <th data-i18n="vClaheOn">خطأ الجسيم، مع CLAHE</th>
+        <th data-i18n="vClaheRmseOff">RMSE مطفأ</th>
+        <th data-i18n="vClaheRmseOn">RMSE مع CLAHE</th>
+        <th data-i18n="vFound">العدد المكتشف</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vDense">الإطارات الكثيفة: الخلفية بالبلاطات وسطح مُلائم</h3>
+    <p class="body" data-i18n="vDenseDesc"></p>
+    <div class="tbl">
+      <table id="denseTbl"><thead><tr>
+        <th data-i18n="vDenseCase">الحالة</th>
+        <th data-i18n="vDenseTruth">الحقيقي</th>
+        <th data-i18n="vDenseQuart">الكمّية الكتلية</th>
+        <th data-i18n="vDenseBil">بلاطات + وسيط</th>
+        <th data-i18n="vDenseSurf">بلاطات + سطح مُلائم</th>
+        <th data-i18n="vDenseRmse">RMSE قبل ← بعد</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vShape">أوصاف الشكل</h3>
+    <p class="body" data-i18n="vShapeDesc"></p>
+    <div class="tbl">
+      <table id="shapeTbl"><thead><tr>
+        <th data-i18n="vCase">الحالة</th>
+        <th>Aspect (true → measured)</th>
+        <th>Sphericity (measured)</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vAgree">وحدة Bland-Altman</h3>
+    <p class="body" data-i18n="vAgreeDesc"></p>
+    <div class="tbl">
+      <table id="agreeTbl"><thead><tr>
+        <th data-i18n="baN">عدد الأزواج</th>
+        <th data-i18n="baBias">الفرق المتوسط</th>
+        <th data-i18n="baSd">انحراف الفروق</th>
+        <th data-i18n="baLoa">حدود الاتفاق 95%</th>
+        <th data-i18n="baWithin">داخل الحدود</th>
+        <th data-i18n="baSlope">ميل الفروق</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+
+    <h3 class="sub" data-i18n="vFails">ما تفشل فيه الأداة فعلاً</h3>
+    <p class="body" data-i18n="vFailsTxt"></p>
+    <p class="fine" data-i18n="vRerun"></p>
+  </section>
+
+  <!-- 8 ----------------------------------------------------------- method -->
+  <section class="card" id="method">
+    <div class="chead">
+      <span class="num">8</span>
+      <div><h2 data-i18n="s8">كيف تُحسب الأرقام</h2></div>
+    </div>
+    <p class="body" data-i18n="g1"></p>
+    <p class="body" data-i18n="g2"></p>
+    <p class="body" data-i18n="g3"></p>
+    <p class="body" data-i18n="g4"></p>
+    <p class="body" data-i18n="g5"></p>
+  </section>
+
+  <footer>
+    <div class="sign">
+      <span data-i18n="credit">بواسطة هنا وائل حمودة</span>
+      <span class="mono" data-i18n="version">NanoSizer</span>
+    </div>
+  </footer>
+</main>
+
+<!-- print-only report -->
+<section id="reportSheet" class="sheet" aria-hidden="true"></section>
+
+<script src="engine.js"></script>
+<script src="autobar.js"></script>
+<script src="ocr.js"></script>
+<script src="calibrate.js"></script>
+<script src="compare.js"></script>
+<script src="i18n.js"></script>
+<script src="valid.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
