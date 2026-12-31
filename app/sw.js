@@ -1,6 +1,6 @@
 /* NanoSizer service worker — the whole tool cached, so it opens with no network.
    Bump CACHE when the files change. */
-const CACHE = 'nanosizer-2026-12-28';
+const CACHE = 'nanosizer-2026-12-31';
 const ASSETS = [
   './', './index.html', './style.css', './engine.js', './autobar.js', './ocr.js',
   './calibrate.js', './compare.js', './i18n.js', './app.js', './valid.js',

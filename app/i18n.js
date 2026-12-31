@@ -18,12 +18,12 @@
     navGuide: 'الدليل',
 
     heroTitle: 'من صورة مجهرية إلى <em>توزيع حجمي</em>',
-    heroLede: 'ارفعي صورة <span class="mono">TEM</span> أو <span class="mono">SEM</span>، عايِري شريط المقياس، واحصلي على قطر كل جسيم وتوزيعه وشكله. كل شيء يجري داخل المتصفح: لا رفع، لا تثبيت، لا خادم.',
+    heroLede: 'ارفعي صورة <span class="mono">TEM</span> أو <span class="mono">SEM</span>، عايِري شريط المقياس، واحصلي على قطر كل جسيم وتوزيعه وشكله. كل شيء يجري داخل المتصفح: لا رفع، لا تسجيل، لا خادم — والتثبيت على الشاشة الرئيسية اختياري.',
     chipOffline: 'يعمل بلا إنترنت',
-    chipNoInstall: 'بلا تثبيت',
+    chipNoInstall: 'بلا تحميل ولا تسجيل',
     chipExport: 'CSV + تقرير',
     chipShape: 'حجم وشكل',
-    chipInstall: 'يُثبَّت على الموبايل',
+    chipInstall: 'تثبيت اختياري على الموبايل',
     install: 'تثبيت',
     installHint: 'ثبّتي NanoSizer على الشاشة الرئيسية',
 
@@ -365,12 +365,12 @@
     navGuide: 'Method',
 
     heroTitle: 'From a micrograph to a <em>size distribution</em>',
-    heroLede: 'Load a <span class="mono">TEM</span> or <span class="mono">SEM</span> image, calibrate the scale bar, and get every particle\u2019s diameter, distribution and shape. Everything runs in the browser: no upload, no install, no server.',
+    heroLede: 'Load a <span class="mono">TEM</span> or <span class="mono">SEM</span> image, calibrate the scale bar, and get every particle\u2019s diameter, distribution and shape. Everything runs in the browser: no upload, no sign-up, no server — installing it on your home screen is optional.',
     chipOffline: 'Works offline',
-    chipNoInstall: 'No install',
+    chipNoInstall: 'No download, no sign-up',
     chipExport: 'CSV + report',
     chipShape: 'Size and shape',
-    chipInstall: 'Installs on a phone',
+    chipInstall: 'Optional install on a phone',
     install: 'Install',
     installHint: 'Install NanoSizer on your home screen',
 
